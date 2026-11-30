@@ -1,459 +1,114 @@
-# FiLeaked — Fingerprinted File Distribution & Leak Detection System
+# FiLeaked
 
-> **FastAPI backend to distribute uniquely fingerprinted files and pinpoint the source of leaked copies.**
-> Supports **PDF**, **PNG**, and **TXT** via invisible watermarks and metadata. Runs on a single VPS with **local Postgres** and **no third-party services**.
+**Give every recipient their own invisibly fingerprinted copy of a file. If it leaks, find out who it came from.**
 
----
+Supports **PDF**, **PNG** and **text** files. Written in Go. Runs **entirely in the browser** (Go compiled to WebAssembly), so it deploys as a plain static site on **GitHub Pages**: no server, no database, no upload. A command-line build of the same engine is included.
 
-## Table of Contents
+## How it works
 
-* [Overview](#overview)
-* [How It Works](#how-it-works)
-* [Features](#features)
-* [Architecture](#architecture)
-* [API](#api)
+1. **Distribute** – choose a file and list the recipients. FiLeaked produces one copy per recipient. Each copy carries a unique, encrypted token.
+2. **A copy leaks** – you get hold of the suspicious file.
+3. **Trace** – drop it into FiLeaked. It reads the token, authenticates it with your key and shows who the copy was issued to.
 
-  * [/api/distribute](#post-apidistribute)
-  * [/api/scan](#post-apiscan)
-  * [/admin/distributions](#get-admindistributions)
-* [Fingerprinting Techniques](#fingerprinting-techniques)
-* [Security Design](#security-design)
-* [Configuration](#configuration)
-* [Local Development (Docker Compose)](#local-development-docker-compose)
-* [Production Deployment (VPS)](#production-deployment-vps)
-* [Usage Examples](#usage-examples)
-* [Tips, Warnings & Limitations](#tips-warnings--limitations)
-* [Backup & Recovery](#backup--recovery)
-* [Roadmap](#roadmap)
-* [FAQ](#faq)
-* [License](#license)
+The recipient's name lives *inside* the token (AES-256-GCM), so tracing needs only your key: nothing to look up, nothing to lose except the key.
 
----
+## Use it
 
-## Overview
+### Web app (GitHub Pages)
 
-**FiLeaked** is a backend service for **distributing files** with **unique, invisible fingerprints** (per recipient) and for **detecting leaks** by extracting those fingerprints later. It’s designed for developers and sysadmins who share sensitive documents and want traceability if a file escapes.
+1. Fork or push this repo to GitHub.
+2. **Settings → Pages → Build and deployment → Source: GitHub Actions.**
+3. Push to `main`. The workflow in `.github/workflows/pages.yml` tests, builds and publishes the site at `https://<user>.github.io/<repo>/`.
 
-Typical scenarios:
+On first visit the app creates a random key and stores it in your browser. **Click “Backup” and keep the file**: without the key a leaked file cannot be traced. You can also paste a key you already have (64 hex characters, or a passphrase of 12+ characters).
 
-* Share confidential PDFs or images with partners/clients.
-* Send internal memos to teams.
-* Distribute reports where every copy must be uniquely identifiable.
+Files are processed in a Web Worker on your device. Nothing is uploaded. The UI is available in English and French.
 
-If a copy appears in the wild, upload it to FiLeaked to **identify which recipient** it was issued to.
+Run it locally: `make serve` → <http://localhost:8080>.
 
----
-
-## How It Works
-
-1. **Distribute**: Upload a file + recipient → FiLeaked embeds a **secure token** invisibly and stores the fingerprinted copy.
-2. **Leak appears**: You obtain the suspicious file.
-3. **Scan**: Upload the file to `/api/scan` → FiLeaked extracts & decrypts the fingerprint → returns the **matching distribution record**.
-
----
-
-## Features
-
-* **FastAPI** app (ASGI), high-performance REST endpoints.
-* **Local PostgreSQL** for distribution records.
-* **Local filesystem storage** for originals + fingerprinted copies.
-* **Multiple fingerprint layers** per type (metadata + content steganography).
-* **AES-GCM encryption** of tokens; optional **HMAC-SHA256** signatures.
-* **API key** auth + optional rate limiting (at reverse proxy).
-* **Admin listing** of distributions.
-* **No external services** required; deploy on a single VPS (1 vCPU, 1–2 GB RAM).
-
----
-
-## Architecture
-
-```
-[Client/Admin] ── HTTPS ──> [Nginx] ──> [Gunicorn + Uvicorn] ──> [FastAPI: FiLeaked]
-                                                │
-                                         [Local Filesystem]
-                                                │
-                                            [PostgreSQL]
-```
-
-* **Service**: FastAPI app encapsulates fingerprinting & scanning logic.
-* **DB**: Postgres stores file + distribution metadata and fingerprint references.
-* **Storage**: Files are kept on disk (configurable path).
-* **Proxy**: Nginx terminates TLS, proxies to a Unix socket or localhost port.
-
----
-
-## API
-
-All endpoints require an API key (e.g., header `X-API-KEY: <your_key>` or `Authorization: Bearer <your_key>` depending on your configuration).
-
-### POST `/api/distribute`
-
-Create a recipient-specific, fingerprinted copy.
-
-**Form fields**
-
-* `file` *(required)*: uploaded file (`pdf`, `png`, or `txt`)
-* `recipient` *(required)*: string identifier (email, user ID, etc.)
-
-**Response**
-
-```json
-{
-  "distribution_id": "uuid",
-  "file_id": "uuid",
-  "recipient": "alice@example.com",
-  "created_at": "2025-10-07T22:16:00Z",
-  "download_url": "https://your.domain/files/<file_id>"
-}
-```
-
----
-
-### POST `/api/scan`
-
-Scan a suspected leaked file and identify the source.
-
-**Form fields**
-
-* `file` *(required)*: uploaded file (`pdf`, `png`, or `txt`)
-
-**Response (match found)**
-
-```json
-{
-  "match": true,
-  "distribution_id": "uuid",
-  "file_id": "uuid",
-  "recipient": "alice@example.com",
-  "created_at": "2025-10-07T22:16:00Z",
-  "techniques_detected": ["pdf.xmp", "pdf.invisible_text"]
-}
-```
-
-**Response (no match)**
-
-```json
-{ "match": false }
-```
-
----
-
-### GET `/admin/distributions`
-
-Protected admin listing of distributions with pagination.
-
-**Query**
-
-* `page`, `page_size` (optional)
-
-**Response**
-
-```json
-{
-  "items": [
-    {
-      "distribution_id": "uuid",
-      "file_id": "uuid",
-      "original_filename": "report.pdf",
-      "recipient": "alice@example.com",
-      "created_at": "2025-10-07T22:16:00Z"
-    }
-  ],
-  "total": 1,
-  "page": 1,
-  "page_size": 50
-}
-```
-
----
-
-## Fingerprinting Techniques
-
-### PDF
-
-* **Metadata**: custom keys in Info/XMP carrying encrypted token.
-* **Invisible text**: tiny/white text or zero-width sequences placed unobtrusively.
-* **Extraction**: parse metadata + text content; decrypt & verify token.
-
-### PNG
-
-* **Metadata**: `tEXt` / `iTXt` chunks with encrypted token.
-* **LSB steganography**: bit-level embedding across selected pixels.
-* **Extraction**: read metadata; reconstruct bits from known pixel pattern.
-
-### TXT
-
-* **Zero-width characters**: encode bits with U+200B etc.
-* **Format comments** (where allowed): e.g., HTML/XML/INI comments.
-* **Extraction**: scan codepoints/comments; decode & verify token.
-
-> Multiple techniques can be combined so at least one survives simple transformations.
-
----
-
-## Security Design
-
-* **Master secret** (`MASTER_SECRET`, 256-bit): root key for cryptography.
-* **AES-GCM**: encrypts token payloads (confidentiality + integrity).
-* **HMAC-SHA256**: optional defense-in-depth for IDs or API tokens.
-* **API authentication**: single key or multiple keys (hashed in DB).
-* **Hardening**: file type checks, size limits, throttling (via Nginx), audit logs.
-* **Secrets in env**: never hardcode; load via settings.
-
----
-
-## Configuration
-
-Set via environment variables (e.g., `.env` or systemd `EnvironmentFile`):
-
-| Variable                  | Description                                          | Example                                             |
-| ------------------------- | ---------------------------------------------------- | --------------------------------------------------- |
-| `MASTER_SECRET`           | 32-byte (256-bit) secret for crypto (hex or base64). | `8b...`                                             |
-| `DATABASE_URL` / `DB_URL` | Postgres DSN.                                        | `postgresql://user:pass@localhost:5432/fileaked_db` |
-| `API_KEY`                 | API key for clients/admin scripts.                   | `s3cr3t`                                            |
-| `FILE_STORAGE_PATH`       | Directory for originals + fingerprinted copies.      | `/var/lib/fileaked/files`                           |
-| `MAX_FILE_SIZE_MB`        | Upload size cap.                                     | `50`                                                |
-| `OPENAPI_ENABLED`         | Enable docs in dev only (disable in prod).           | `false`                                             |
-
-Generate a strong secret:
+### Command line
 
 ```bash
-python -c "import secrets; print(secrets.token_hex(32))"
+make cli                                   # builds bin/fileaked
+export FILEAKED_KEY=$(bin/fileaked keygen) # or -key / -key-file
+
+bin/fileaked distribute -o out report.pdf alice@example.com bob@example.com
+bin/fileaked scan suspicious.pdf           # exit 0 = found, 1 = not found, 2 = error
+bin/fileaked scan -json suspicious.pdf
 ```
 
----
+The CLI and the web app share the same keys and file format: copies made in one can be traced in the other.
 
-## Local Development (Docker Compose)
+## What is written into each file
 
-> Run the app + Postgres locally without installing system packages.
+Every layer carries the same token. Tracing reads all of them, so one surviving layer is enough.
 
-**docker-compose.yml** (sketch)
+| Format | Layer | Survives |
+| --- | --- | --- |
+| PDF | `pdf.info` – custom `/FiLeaked` entry in the Info dictionary | forwarding, renaming, most re-saves |
+| PDF | `pdf.annotation` – hidden zero-size link annotation on page 1 | tools that keep annotations |
+| PDF | `pdf.text` – invisible text (render mode 3) far outside page 1 | tools that keep page content (qpdf, Acrobat save, merging) |
+| PNG | `png.metadata` – `tEXt` chunk | anything that keeps ancillary chunks |
+| PNG | `png.lsb` – token repeated in the low bit of the colour channels of every opaque pixel, recovered by per-bit majority vote | metadata stripping, lossless re-encoding, light bit noise |
+| Text | `txt.zerowidth` – up to 8 copies as zero-width characters at line ends | copying the file or whole lines |
 
-```yaml
-services:
-  db:
-    image: postgres:15-alpine
-    environment:
-      POSTGRES_USER: fileaked_user
-      POSTGRES_PASSWORD: somepassword
-      POSTGRES_DB: fileaked_db
-    volumes:
-      - postgres_data:/var/lib/postgresql/data
-  web:
-    build: .
-    depends_on: [db]
-    environment:
-      DATABASE_URL: postgresql://fileaked_user:somepassword@db:5432/fileaked_db
-      MASTER_SECRET: <dev-secret>
-      API_KEY: <dev-api-key>
-      FILE_STORAGE_PATH: /data/files
-    volumes:
-      - ./:/code:ro
-      - files_data:/data/files
-    ports:
-      - "8000:80"
-volumes:
-  postgres_data:
-  files_data:
+PDFs are updated *incrementally*: your original bytes are untouched and a new revision is appended, so a PDF can never be corrupted by being re-written, and page rendering is identical. Existing Info entries are preserved.
+
+### Limits (read this)
+
+FiLeaked catches careless leaks. It cannot stop someone who retypes, photographs or screenshots a document, and a determined attacker who knows the technique can remove marks.
+
+- **PDF**: lost when printed to PDF, rasterised or converted to images. Encrypted PDFs are rejected.
+- **PNG**: lost on JPEG conversion, resizing, cropping, screenshots. Images with fewer than ~300 opaque pixels only get the metadata layer (shown as a warning). Animated PNGs are rejected. Re-encoding drops colour-type-specific chunks (palette, tRNS, bKGD, sBIT) because pixels are stored as RGBA; colour profiles, gamma, DPI and text chunks are kept.
+- **Text**: UTF-8 only. Lost when retyped or when an app strips zero-width characters. Do not use it on files where an extra invisible character matters (CSV, source code).
+- **Collusion**: if recipients compare their copies, the differences reveal the marks. Tell recipients that files are fingerprinted; that alone is a strong deterrent.
+- A file that already carries a fingerprint from your key is refused: distribute the original instead.
+
+## Reliability
+
+- **Self-check**: every copy is read back with the real extractor before it is returned; if any layer fails to read back, no file is produced.
+- **Atomic batches**: all recipients succeed or none do.
+- **Authenticated tokens**: forged, truncated or tampered markers fail GCM authentication and are never reported as a match. Markers readable by *another* key are reported as “present but unreadable with this key”.
+- **No panics in the browser**: failures come back as coded errors; damaged PDFs/PNGs are rejected instead of guessed at.
+- Tests include mutation-fuzzing of the PDF and PNG parsers. The PDF writer was also checked against `qpdf --check` and Poppler on 150 real-world PDFs (classic xref, xref streams, object streams, linearised), with page renders pixel-identical.
+
+## Security design
+
+- Key: 256-bit random (64 hex) or a passphrase stretched with PBKDF2-HMAC-SHA256 (200k iterations); an HKDF-derived AES-256-GCM key seals tokens. The “Key ID” shown in the UI is a separate HKDF output and reveals nothing about the key.
+- Token (110 bytes): version, random 96-bit nonce, GCM ciphertext of {random copy ID, issue time, recipient (≤ 64 bytes)}. Fixed length so copies can be located and voted on.
+- The key is stored in the browser’s `localStorage`; anyone with access to your browser profile can read it. Use a dedicated browser profile for sensitive work, or paste the key in each session.
+- A strong random key is recommended over a passphrase: a leaked file lets an attacker test passphrase guesses offline.
+
+## Project layout
+
+```
+cmd/wasm/            browser entry point (syscall/js), runs inside a Web Worker
+cmd/fileaked/        command-line tool
+internal/token/      key handling, token seal/open, bit frames
+internal/core/       distribute / scan orchestration, self-check, file naming
+internal/pdf/        PDF reader, incremental writer, marker extractor
+internal/png/        PNG metadata + LSB layers
+internal/txt/        zero-width text layer
+web/                 static UI (index.html, app.js, i18n.js, worker.js, style.css)
+.github/workflows/   test + deploy to GitHub Pages
 ```
 
-**Run**
+## Develop
+
+Requires Go 1.24+.
 
 ```bash
-docker-compose up --build
-# API at http://localhost:8000 (docs if enabled)
+make test    # vet (native + wasm) and unit tests
+make site    # build ./site (what Pages serves)
+make serve   # build and serve on :8080
 ```
 
----
+`FILEAKED_FUZZ_N=500000 go test ./internal/pdf -run Damaged` runs a long mutation soak.
 
-## Production Deployment (VPS)
+## Migrating from the Python version
 
-1. **Server prep**
+The FastAPI/Postgres service has been replaced. There is no server, API key or database any more; the HTTP API (`/api/distribute`, `/api/scan`, `/admin/...`) is gone. Fingerprints made by the old version are not readable by this one (different token format).
 
-   ```bash
-   sudo apt update && sudo apt upgrade -y
-   sudo apt install -y python3 python3-venv python3-pip build-essential git postgresql nginx
-   ```
+## License
 
-2. **Database**
-
-   ```bash
-   sudo -u postgres psql -c "CREATE USER fileaked_user WITH PASSWORD 'StrongPassword';"
-   sudo -u postgres psql -c "CREATE DATABASE fileaked_db OWNER fileaked_user;"
-   ```
-
-3. **App setup**
-
-   ```bash
-   sudo adduser --system --group fileaked
-   sudo mkdir -p /opt/fileaked /opt/fileaked/files
-   sudo chown -R fileaked:fileaked /opt/fileaked
-   cd /opt/fileaked
-   # copy project files here
-   python3 -m venv venv
-   source venv/bin/activate
-   pip install -r requirements.txt
-   ```
-
-4. **Environment**
-
-   ```
-   /opt/fileaked/.env
-   MASTER_SECRET=...
-   DATABASE_URL=postgresql://fileaked_user:StrongPassword@localhost:5432/fileaked_db
-   API_KEY=...
-   FILE_STORAGE_PATH=/opt/fileaked/files
-   MAX_FILE_SIZE_MB=50
-   ```
-
-5. **Systemd (Gunicorn + Uvicorn)**
-
-   ```
-   /etc/systemd/system/fileaked.service
-   ```
-
-   ```
-   [Unit]
-   Description=FiLeaked Service
-   After=network.target
-
-   [Service]
-   User=fileaked
-   WorkingDirectory=/opt/fileaked
-   EnvironmentFile=/opt/fileaked/.env
-   ExecStart=/opt/fileaked/venv/bin/gunicorn -w 2 -k uvicorn.workers.UvicornWorker -b unix:/opt/fileaked/fileaked.sock app:app
-   Restart=on-failure
-   RestartSec=5s
-
-   [Install]
-   WantedBy=multi-user.target
-   ```
-
-   ```bash
-   sudo systemctl daemon-reload
-   sudo systemctl enable --now fileaked
-   ```
-
-6. **Nginx reverse proxy (with large uploads & rate limit snippets)**
-
-   ```
-   /etc/nginx/sites-available/fileaked
-   ```
-
-   ```nginx
-   server {
-     listen 80;
-     server_name fileaked.example.com;
-
-     client_max_body_size 100M;
-
-     location / {
-       proxy_pass http://unix:/opt/fileaked/fileaked.sock:;
-       proxy_set_header Host $host;
-       proxy_set_header X-Real-IP $remote_addr;
-       proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-       proxy_set_header X-Forwarded-Proto $scheme;
-     }
-   }
-   ```
-
-   ```bash
-   sudo ln -s /etc/nginx/sites-available/fileaked /etc/nginx/sites-enabled/
-   sudo rm -f /etc/nginx/sites-enabled/default
-   sudo nginx -t && sudo systemctl reload nginx
-   ```
-
-7. **HTTPS (Let’s Encrypt)**
-
-   ```bash
-   sudo apt install -y certbot python3-certbot-nginx
-   sudo certbot --nginx -d fileaked.example.com
-   sudo certbot renew --dry-run
-   ```
-
-8. **Firewall**
-
-   ```bash
-   sudo ufw allow 80,443/tcp
-   sudo ufw enable
-   ```
-
----
-
-## Usage Examples
-
-**Distribute a PDF to Alice**
-
-```bash
-curl -H "X-API-KEY: $API_KEY" \
-  -F "file=@report.pdf" \
-  -F "recipient=alice@example.com" \
-  https://fileaked.example.com/api/distribute
-```
-
-**Scan a suspected leak**
-
-```bash
-curl -H "X-API-KEY: $API_KEY" \
-  -F "file=@leaked.pdf" \
-  https://fileaked.example.com/api/scan
-```
-
-**List distributions (admin)**
-
-```bash
-curl -H "Authorization: Bearer $API_KEY" \
-  "https://fileaked.example.com/admin/distributions?page=1&page_size=50"
-```
-
----
-
-## Tips, Warnings & Limitations
-
-* **Transformations may strip fingerprints**:
-
-  * PDFs: re-saving/printing to PDF, metadata cleaners, “remove hidden info” can remove marks.
-  * PNGs: LSB bits are **not robust** to lossy compression (JPEG), heavy edits, resizing, screenshots.
-  * TXT: copy/paste often drops zero-width chars; converting formats can remove comments.
-* **Goal**: catch careless leaks; **cannot** prevent retyping or photographing content.
-* **Defense-in-depth**: combine with visible watermarks, legal notices, and access policies.
-* **High-stakes docs**: consider multiple delivery controls; assume experts can remove watermarks but **cannot forge** valid tokens without the secret.
-
----
-
-## Backup & Recovery
-
-* **Back up**: PostgreSQL (e.g., nightly `pg_dump`) and the **`MASTER_SECRET`** (secure vault).
-* Losing the DB breaks mapping from fingerprints → recipients.
-* Rotating `MASTER_SECRET` invalidates decryption of older fingerprints unless you keep previous keys for reads.
-
----
-
-## Roadmap
-
-* Additional file types (DOCX, PPTX, audio/video fragments).
-* More robust (perceptual) image watermarking options.
-* Admin web UI with search, per-recipient audit views.
-* Multi-tenant API keys and scoped roles.
-* Optional at-rest encryption for stored files.
-
----
-
-## FAQ
-
-**Does FiLeaked stop leaks?**
-No. It **traces** leaked files by embedding a unique, invisible, cryptographically protected fingerprint.
-
-**Will users notice?**
-Fingerprints are invisible and designed to avoid visual changes. Files may grow slightly in size.
-
-**Can attackers forge someone else’s fingerprint?**
-Not feasibly. Tokens are encrypted (AES-GCM) and optionally signed (HMAC). They can try to remove marks, but forging a valid new one requires the secret.
-
-**What if a file is re-encoded or screenshotted?**
-Some techniques won’t survive; that’s expected. Use visible watermarks + policy for stronger deterrence.
-
-**Should I tell recipients files are fingerprinted?**
-Yes—notification is often a strong deterrent and may be a policy/legal requirement.
-
-Thanks for looking at my project!
+See [LICENSE](LICENSE).
