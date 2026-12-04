@@ -23,7 +23,7 @@ function applyLang() {
   $('#key-show').textContent = t($('#key').type === 'password' ? 'key.show' : 'key.hide');
   if (!dist.file) $('#dist-drop-title').textContent = t('drop.pick');
   if (!scan.file) $('#scan-drop-title').textContent = t('scan.pick');
-  if (keyState.id) setKeyStatus(t('key.ok', { id: keyState.id }));
+  if (keyState.id) setKeyStatus(t('key.ok', { id: keyState.id }), 'ok');
   renderHistory();
   if (lastScan) renderScan(lastScan);
   if (lastDist) {
@@ -159,7 +159,7 @@ async function validateKey(raw, { persist = true } = {}) {
     if (keyInput.value.trim() !== raw) return false; // superseded by newer input
     keyState.valid = true;
     keyState.id = r.keyId;
-    setKeyStatus(t('key.ok', { id: r.keyId }));
+    setKeyStatus(t('key.ok', { id: r.keyId }), 'ok');
     if (persist) localStorage.setItem('fileaked.key', raw);
     return true;
   } catch (e) {

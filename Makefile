@@ -20,7 +20,8 @@ site:
 	GOOS=js GOARCH=wasm $(GO) build -trimpath -ldflags="-s -w" -o site/fileaked.wasm ./cmd/wasm
 	gzip -9 -n -k -f site/fileaked.wasm
 	cp "$(GOROOT_)/lib/wasm/wasm_exec.js" site/wasm_exec.js
-	cp web/i18n.js web/style.css web/worker.js site/
+	cp web/i18n.js web/style.css web/worker.js web/logo.svg web/favicon.svg site/
+	cp -R web/fonts site/fonts
 	sed "s|'./i18n.js'|'./i18n.js?v=$(BUILD)'|" web/app.js > site/app.js
 	sed 's/__BUILD__/$(BUILD)/g' web/index.html > site/index.html
 	touch site/.nojekyll

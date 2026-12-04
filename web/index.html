@@ -5,98 +5,111 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="build" content="__BUILD__">
   <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#EEF0F3" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#121528" media="(prefers-color-scheme: dark)">
   <title>FiLeaked - trace leaked files</title>
   <meta name="description" content="Give every recipient a uniquely fingerprinted copy of a PDF, PNG or text file, then find out who leaked it. Runs entirely in your browser.">
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%232563eb'/%3E%3Cpath d='M9 8h11l3 3v13H9z' fill='none' stroke='white' stroke-width='2'/%3E%3Ccircle cx='16' cy='17' r='3' fill='white'/%3E%3C/svg%3E">
+  <link rel="icon" href="favicon.svg?v=__BUILD__" type="image/svg+xml">
+  <link rel="preload" href="fonts/schibsted-grotesk.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="style.css?v=__BUILD__">
 </head>
 <body>
-<header class="top">
-  <div class="brand">
-    <svg viewBox="0 0 32 32" width="30" height="30" aria-hidden="true"><rect width="32" height="32" rx="7" fill="var(--accent)"/><path d="M9 8h11l3 3v13H9z" fill="none" stroke="#fff" stroke-width="2"/><circle cx="16" cy="17" r="3" fill="#fff"/></svg>
-    <div>
-      <h1>FiLeaked</h1>
-      <p data-i18n="tagline">Know who leaked it.</p>
+<div class="shell">
+
+  <aside class="identity">
+    <div class="brand">
+      <div class="print" role="img" aria-label="FiLeaked logo: a fingerprint"></div>
+      <div class="brand-text">
+        <h1 class="wordmark">FiLeaked</h1>
+        <p class="tagline" data-i18n="tagline">Know who leaked it.</p>
+      </div>
     </div>
-  </div>
-  <label class="lang"><span class="sr-only" data-i18n="language">Language</span>
-    <select id="lang"><option value="en">English</option><option value="fr">Français</option></select>
-  </label>
-</header>
+    <p class="lede" data-i18n="intro">Send each person a copy with its own invisible fingerprint. If a copy turns up where it shouldn't, drop it here to see whose it was.</p>
 
-<main>
-  <noscript><p class="banner warn">FiLeaked needs JavaScript and WebAssembly.</p></noscript>
-  <p id="fatal" class="banner err" hidden></p>
+    <section class="key" aria-labelledby="key-h">
+      <h2 id="key-h" data-i18n="key.title">Your secret key</h2>
+      <p class="hint" data-i18n="key.hint">The key seals every fingerprint and is needed to read it back. It stays in this browser. Keep a backup: without it, leaked files cannot be traced.</p>
+      <div class="keyfield">
+        <input id="key" type="password" autocomplete="off" spellcheck="false" aria-label="Secret key" data-i18n-aria="key.label">
+        <button type="button" id="key-show" class="inline" data-i18n="key.show">Show</button>
+      </div>
+      <div class="row">
+        <button type="button" id="key-save" class="quiet" data-i18n="key.download">Backup</button>
+        <button type="button" id="key-copy" class="quiet" data-i18n="key.copy">Copy</button>
+        <button type="button" id="key-new" class="quiet" data-i18n="key.generate">New key</button>
+      </div>
+      <p id="key-status" class="status" role="status" aria-live="polite"></p>
+      <p id="key-notice" class="banner info" hidden data-i18n="key.created">A new key was created for you in this browser. Click "Backup" and store the file somewhere safe.</p>
+    </section>
+  </aside>
 
-  <section class="card" aria-labelledby="key-h">
-    <h2 id="key-h" data-i18n="key.title">1. Your secret key</h2>
-    <p class="hint" data-i18n="key.hint">The key seals every fingerprint and is needed to read it back. It stays in this browser. Keep a backup: without it, leaked files cannot be traced.</p>
-    <div class="row">
-      <input id="key" type="password" autocomplete="off" spellcheck="false" aria-label="Secret key" data-i18n-aria="key.label">
-      <button type="button" id="key-show" class="ghost" data-i18n="key.show">Show</button>
-      <button type="button" id="key-copy" class="ghost" data-i18n="key.copy">Copy</button>
-      <button type="button" id="key-save" class="ghost" data-i18n="key.download">Backup</button>
-      <button type="button" id="key-new" class="ghost" data-i18n="key.generate">New key</button>
+  <main class="work">
+    <noscript><p class="banner warn">FiLeaked needs JavaScript and WebAssembly.</p></noscript>
+    <p id="fatal" class="banner err" hidden></p>
+
+    <div class="worktop">
+      <nav class="tabs" role="tablist">
+        <button role="tab" id="tab-dist" aria-controls="panel-dist" aria-selected="true" data-i18n="tab.dist">Distribute</button>
+        <button role="tab" id="tab-scan" aria-controls="panel-scan" aria-selected="false" data-i18n="tab.scan">Trace a leak</button>
+        <button role="tab" id="tab-hist" aria-controls="panel-hist" aria-selected="false" data-i18n="tab.hist">History</button>
+      </nav>
+      <label class="lang"><span class="sr-only" data-i18n="language">Language</span>
+        <select id="lang"><option value="en">English</option><option value="fr">Français</option></select>
+      </label>
     </div>
-    <p id="key-status" class="status" role="status" aria-live="polite"></p>
-    <p id="key-notice" class="banner info" hidden data-i18n="key.created">A new key was created for you in this browser. Click "Backup" and store the file somewhere safe.</p>
-  </section>
 
-  <nav class="tabs" role="tablist">
-    <button role="tab" id="tab-dist" aria-controls="panel-dist" aria-selected="true" data-i18n="tab.dist">2. Distribute</button>
-    <button role="tab" id="tab-scan" aria-controls="panel-scan" aria-selected="false" data-i18n="tab.scan">3. Trace a leak</button>
-    <button role="tab" id="tab-hist" aria-controls="panel-hist" aria-selected="false" data-i18n="tab.hist">History</button>
-  </nav>
+    <section class="panel" id="panel-dist" role="tabpanel" aria-labelledby="tab-dist">
+      <form id="dist-form" novalidate>
+        <label class="drop" id="dist-drop">
+          <input type="file" id="dist-file" accept=".pdf,.png,.txt,.text,.md,.log,application/pdf,image/png,text/plain">
+          <span class="drop-glyph" aria-hidden="true"></span>
+          <span class="drop-title" id="dist-drop-title">Drop a PDF, PNG or text file here, or click to choose</span>
+          <span class="drop-sub" data-i18n="drop.private">The file never leaves your device.</span>
+        </label>
+        <label class="field"><span data-i18n="dist.recipients">Recipients</span>
+          <textarea id="recipients" rows="5" spellcheck="false" placeholder="alice@example.com&#10;bob@example.com" data-i18n-placeholder="dist.placeholder"></textarea>
+          <small class="hint" data-i18n="dist.recipients.hint">One per line (or separated by commas). Up to 64 bytes each.</small>
+        </label>
+        <button type="submit" id="dist-go" class="primary" data-i18n="dist.go">Create fingerprinted copies</button>
+      </form>
+      <p id="dist-status" class="status" role="status" aria-live="polite"></p>
+      <div id="dist-out"></div>
+    </section>
 
-  <section class="card" id="panel-dist" role="tabpanel" aria-labelledby="tab-dist">
-    <form id="dist-form" novalidate>
-      <label class="drop" id="dist-drop">
-        <input type="file" id="dist-file" accept=".pdf,.png,.txt,.text,.md,.log,application/pdf,image/png,text/plain">
-        <span class="drop-title" id="dist-drop-title">Drop a PDF, PNG or text file here, or click to choose</span>
+    <section class="panel" id="panel-scan" role="tabpanel" aria-labelledby="tab-scan" hidden>
+      <label class="drop" id="scan-drop">
+        <input type="file" id="scan-file" accept=".pdf,.png,.txt,.text,.md,.log,application/pdf,image/png,text/plain">
+        <span class="drop-glyph" aria-hidden="true"></span>
+        <span class="drop-title" id="scan-drop-title">Drop the suspicious file here, or click to choose</span>
         <span class="drop-sub" data-i18n="drop.private">The file never leaves your device.</span>
       </label>
-      <label class="field"><span data-i18n="dist.recipients">Recipients</span>
-        <textarea id="recipients" rows="4" spellcheck="false" placeholder="alice@example.com&#10;bob@example.com" data-i18n-placeholder="dist.placeholder"></textarea>
-        <small class="hint" data-i18n="dist.recipients.hint">One per line (or separated by commas). Up to 64 bytes each.</small>
-      </label>
-      <button type="submit" id="dist-go" class="primary" data-i18n="dist.go">Create fingerprinted copies</button>
-    </form>
-    <p id="dist-status" class="status" role="status" aria-live="polite"></p>
-    <div id="dist-out"></div>
-  </section>
+      <p id="scan-status" class="status" role="status" aria-live="polite"></p>
+      <div id="scan-out"></div>
+    </section>
 
-  <section class="card" id="panel-scan" role="tabpanel" aria-labelledby="tab-scan" hidden>
-    <label class="drop" id="scan-drop">
-      <input type="file" id="scan-file" accept=".pdf,.png,.txt,.text,.md,.log,application/pdf,image/png,text/plain">
-      <span class="drop-title" id="scan-drop-title">Drop the suspicious file here, or click to choose</span>
-      <span class="drop-sub" data-i18n="drop.private">The file never leaves your device.</span>
-    </label>
-    <p id="scan-status" class="status" role="status" aria-live="polite"></p>
-    <div id="scan-out"></div>
-  </section>
+    <section class="panel" id="panel-hist" role="tabpanel" aria-labelledby="tab-hist" hidden>
+      <p class="hint" data-i18n="hist.hint">Kept only in this browser. Tracing a leak does not need this list; it only needs your key.</p>
+      <div id="hist-out"></div>
+      <div class="row">
+        <button type="button" id="hist-export" class="quiet" data-i18n="hist.export">Export JSON</button>
+        <button type="button" id="hist-clear" class="quiet danger" data-i18n="hist.clear">Clear history</button>
+      </div>
+    </section>
 
-  <section class="card" id="panel-hist" role="tabpanel" aria-labelledby="tab-hist" hidden>
-    <p class="hint" data-i18n="hist.hint">Kept only in this browser. Tracing a leak does not need this list; it only needs your key.</p>
-    <div id="hist-out"></div>
-    <div class="row">
-      <button type="button" id="hist-export" class="ghost" data-i18n="hist.export">Export JSON</button>
-      <button type="button" id="hist-clear" class="ghost danger" data-i18n="hist.clear">Clear history</button>
-    </div>
-  </section>
+    <details class="expect">
+      <summary data-i18n="lim.title">What to expect</summary>
+      <ul data-i18n-html="lim.body">
+        <li>Fingerprints are invisible and survive forwarding, renaming and most re-saves.</li>
+      </ul>
+    </details>
 
-  <section class="card small" aria-labelledby="lim-h">
-    <h2 id="lim-h" data-i18n="lim.title">What to expect</h2>
-    <ul data-i18n-html="lim.body">
-      <li>Fingerprints are invisible and survive forwarding, renaming and most re-saves.</li>
-    </ul>
-  </section>
-</main>
+    <footer>
+      <span data-i18n="footer">Runs 100% in your browser (Go + WebAssembly). Nothing is uploaded.</span>
+      <a href="https://github.com/wsszdev/FiLeaked" rel="noopener">GitHub</a>
+    </footer>
+  </main>
 
-<footer>
-  <span data-i18n="footer">Runs 100% in your browser (Go + WebAssembly). Nothing is uploaded.</span>
-  · <a href="https://github.com/wsszdev/FiLeaked" rel="noopener">GitHub</a>
-</footer>
-
+</div>
 <script src="app.js?v=__BUILD__" type="module"></script>
 </body>
 </html>
